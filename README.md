@@ -1,22 +1,54 @@
-# DataLabAssignement2 - groupe HQHD (groupe 20)
+# Améliorer un GAN MNIST sans toucher à son générateur : EMA des poids + rejet optimal (OBRS)
 
-Antoine Delacour, Firas Ferchichi, Damien Roy.
+[![tests](https://github.com/Dams0601/mnist-gan-ema-obrs/actions/workflows/tests.yml/badge.svg)](https://github.com/Dams0601/mnist-gan-ema-obrs/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Objectif : améliorer le GAN fourni (MLP sur MNIST) sans changer l'architecture de G. Le modèle rendu combine deux
-méthodes :
-- **EMA, à l'entraînement** : on garde une moyenne mobile des poids de G (décroissance 0,9999) ;
-- **OBRS, à la génération** : D décide quelles images de G garder, à budget fixé (K = 10).
+Contrainte : l'architecture du générateur (un MLP) est imposée. Deux leviers seulement : **comment on
+l'entraîne** et **quelles images on garde**. Le modèle final combine
+- une **moyenne mobile des poids de G** (EMA, Yazıcı et al., 2019) à l'entraînement ;
+- un **rejet optimal à budget fixé** (OBRS, Verine et al., 2024) à la génération : le discriminateur estime
+  p/p̂ et décide quelles images garder, en tirant en moyenne K = 10 images par image gardée.
+
+| 5 seeds appariées, epoch 100 | FID Inception ↓ | Précision ↑ | Rappel ↑ | KL classes ↓ |
+|---|---|---|---|---|
+| GAN fourni | 41,3 ± 2,3 | 0,377 | 0,406 | 0,084 |
+| **EMA + OBRS K = 10** | **13,1 ± 1,3** | **0,624** | **0,524** | **0,050** |
+
+**FID divisé par 3**, et 14,88 de FID sur la plateforme d'évaluation du cours (contre 39,1 pour le GAN fourni).
+
+![Baseline, OBRS, EMA et EMA + OBRS](docs/images/comparaison.png)
+
+**Ce que le projet montre**
+- **Deux méthodes complémentaires, isolées par ablation** : l'EMA améliore la qualité et la couverture,
+  OBRS corrige l'équilibre des classes ; on mesure chaque effet séparément, à seed égale.
+- **Un protocole d'évaluation pensé pour ne pas se tromper soi-même** : deux espaces de features (un CNN
+  MNIST qui voit les chiffres manquants, Inception qui voit le bruit), 5 seeds appariées, bruit
+  d'évaluation mesuré, seed effondrée signalée et non cachée.
+- **Des diagnostics de cause** : moyenner 3 checkpoints sans réentraîner reproduit ~85 % du gain de l'EMA.
+- **7 méthodes testées et écartées** (normalisation spectrale, TTUR, R1, feature matching…), documentées
+  avec leur cause probable (Annexe A).
+- **Une analyse franche des limites** (seed rendue favorable, sélection sur le test, etc.).
+
+**Rapport** : [report.pdf](report.pdf) (EN) · [report_fr.pdf](report_fr.pdf) (FR) · **Slides** : [slides.pdf](slides.pdf) ·
+**Explications détaillées** : [docs/explications.md](docs/explications.md)
+
+## Contexte et auteurs
+Projet du cours *DataLab* du M2 IASD (Université Paris Dauphine-PSL), groupe 20, avec Antoine Delacour et
+Firas Ferchichi. **Damien Roy** : contributeur principal (méthodes, code, expériences, rapport).
 
 ## Démarrage rapide
 
 ```bash
 pip install -r requirements.txt
-python generate.py --batch_size 256    # 10 000 PNG 28 x 28 dans samples/, à partir de checkpoints/, sur CPU
+python generate.py --batch_size 256    # 10 000 PNG 28 x 28 dans samples/, à partir de checkpoints/, sur CPU (~10 s)
+python -m pytest tests                # 23 tests, ~15 s sur CPU
 ```
 
 `checkpoints/` contient `G.pth` (G EMA de `runs/ema9999_seed1`, epoch 100), `D.pth` et `obrs.json` (K = 10, constante c).
 
-## Résultats
+## Résultats détaillés
 
 Moyenne ± écart-type sur 5 seeds appariées, epoch 100, 10 000 images contre MNIST test, k = 3. La seed 5 s'effondre avant
 l'epoch 10, avec ou sans EMA : elle est retirée des moyennes, décision prise après avoir vu l'effondrement. Tableau complet : [results/summary.md](results/summary.md).
@@ -142,6 +174,7 @@ python evaluate.py --sanity --space cnn               # vérifie le juge sur de 
 | `timing.py` | coûts d'entraînement et de génération |
 | `diagnostics.py` | tests ciblés : bruit de pixels, filtre médian, qualité de r̂, moyenne de checkpoints, sélection sur une moitié du test, biais k-NN, bruit d'évaluation |
 | `report_figures.py`, `report/` | figures et source LaTeX du rapport |
+| `tests/` | tests pytest (CPU, sans MNIST) : rejet, calibration, EMA, chargement, métriques, `generate.py` |
 | `scripts/` | lanceurs Slurm |
 | `results/`, `figures/` | résultats (`results/results.csv` : une ligne par évaluation) et figures |
 | [docs/explications.md](docs/explications.md) | explications détaillées et questions probables du jury |
@@ -190,3 +223,6 @@ donc pas propre à TTUR, et cet écart n'est pas statistiquement concluant.
 - **KL directe (f-GAN)** : changer la perte de G pour viser le rappel, en gardant D en BCE, donc compatible avec OBRS.
 - **PR-divergence** (Verine et al., 2023) : viser explicitement un compromis précision-rappel.
 - **OBRS de bout en bout** (Verine et al., 2024) : intégrer le rejet à l'entraînement.
+
+## Licence
+MIT, voir [LICENSE](LICENSE).
