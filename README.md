@@ -146,7 +146,7 @@ python evaluate.py --sanity --space cnn               # vérifie le juge sur de 
 | `results/`, `figures/` | résultats (`results/results.csv` : une ligne par évaluation) et figures |
 | [docs/explications.md](docs/explications.md) | explications détaillées et questions probables du jury |
 
-L'ancienne version du projet reste accessible : `git checkout version-complete`.
+L'ancienne version du projet (branche `version-complete`) n'existe que dans le dépôt du cours, pas dans cette copie.
 
 ## Limites
 
@@ -178,7 +178,7 @@ Les causes indiquées sont des explications probables, sauf mention contraire.
 | Pénalité R1 (γ = 10) | `--r1 10` | 1 | FID Inception 67,6, OBRS sans gain ; KL très bon (0,010) | D trop aplati, γ non réglé |
 | Feature matching | `--feature_matching` | 1 | précision Inception 0,245 ; FID Inception 50,4 | diversité gagnée au prix de la qualité |
 | 200 epochs | `--epochs 200` | 1 | KL 0,461, FID CNN 244,8 ; OBRS ne corrige pas | les classes dérivent ; coût d'entraînement doublé |
-| D réentraîné contre G figé | (`version-complete`) | 3 | FID CNN 88,3 contre 48,2 à K = 5 | classifieur très sûr de lui : poids concentrés sur quelques images (ESS 0,02 %) |
+| D réentraîné contre G figé | (ancienne version) | 3 | FID CNN 88,3 contre 48,2 à K = 5 | classifieur très sûr de lui : poids concentrés sur quelques images (ESS 0,02 %) |
 
 ![Normalisation spectrale, TTUR effondré et 200 epochs](docs/images/echecs.png)
 
@@ -190,85 +190,3 @@ donc pas propre à TTUR, et cet écart n'est pas statistiquement concluant.
 - **KL directe (f-GAN)** : changer la perte de G pour viser le rappel, en gardant D en BCE, donc compatible avec OBRS.
 - **PR-divergence** (Verine et al., 2023) : viser explicitement un compromis précision-rappel.
 - **OBRS de bout en bout** (Verine et al., 2024) : intégrer le rejet à l'entraînement.
-
-# Consignes d'origine
-
-## Using GPUs with MesoNet
-
-### 1. Access MesoNet
-To use the provided GPUs, you must first:
-- Create a MesoNet account and request access to the project.
-- Once accepted, add your SSH key to MesoNet for secure access. Follow the instructions [here](https://www.mesonet.fr/documentation/user-documentation/code_form/juliet/connexion).
-
-### 2. Set Up Your Environment
-On Juliet (MesoNet's cluster), you need to:
-
-1. Create a virtual environment for Python:
-   ```bash
-   python -m venv venv
-   ```
-
-2. Activate the environment:
-   ```bash
-   source venv/bin/activate
-   ```
-
-3. Install the required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-### 3. Run Training or Generation
-- Use the provided shell scripts (`scripts/train.sh` or `scripts/generate.sh`) to launch jobs.
-- These scripts will automatically activate the virtual environment (`venv`).
-- If you don't use Juliet cluster, please provide a data_path argument for the training scripts. Otherwise, everything should be automated.
-
-### 4. Hardware Compatibility
-The code is compatible with:
-- **NVIDIA GPUs (CUDA)**
-- **Apple Silicon (MPS, for M1/M2/M3/M4 chips)**
-- **CPU-only mode** (not recommended for performance)
-
-We recommend using CUDA (for NVIDIA GPUs) or MPS (for Apple Silicon).
-
-### 5. Slurm Resources
-- If you need help with Slurm (MesoNet's job scheduler), there will be a Slurm lecture on 29/10/2025 or refer to the official documentation: [Slurm Documentation](https://slurm.schedmd.com/documentation.html).
-
-### 6. Example Commands
-To submit a job to MesoNet:
-```bash
-# Make the script executable
-chmod +x scripts/train.sh
-
-# Submit the job to Slurm
-scripts/train.sh
-```
-## train.py
-This script performs adversarial training for a GAN. Before running it, ensure the `DATA` variable in `scripts/train.sh` points to your dataset directory. If left unchanged, the script will create a default `data` folder in the repository root. If you use Juliet, no changes are required—the default path is already configured. You can adjust the learning rate, number of epochs, and batch size directly in `scripts/train.sh`.
-
-## generate.py
-Use the file *generate.py* to generate 10000 samples of MNIST in the folder samples. You can launch this script on juliet with `scripts/generate.sh`
-
-Example:
-  > python3 generate.py --bacth_size 64
-
-or 
-
-```bash
-# Make the script executable
-chmod +x scripts/generate.sh
-
-# Submit the job to Slurm
-scripts/generate.sh
-```
-
-## requirements.txt
-Among the good pratice of datascience, we encourage you to use conda or virtualenv to create python environment. 
-To test your code on our platform, you are required to update the *requirements.txt*, with the different librairies you might use. 
-When your code will be test, we will execute: 
-  > pip install -r requirements.txt
-
-
-## Checkpoints
-Push the minimal amount of models in the folder *checkpoints*.
-

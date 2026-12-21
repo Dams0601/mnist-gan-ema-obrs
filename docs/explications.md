@@ -7,10 +7,8 @@ les chiffres de l'époque (3 seeds, K = 5) ; la section 4.10 les remplace.
 
 ## Avant de commencer : les branches Git
 
-- **`main`** : la version rendue, celle que lit la plateforme d'évaluation.
-- **`clean`** : la branche de travail. Elle repart du dossier de l'enseignant et ajoute une étape à la fois.
-- **`version-complete`** : une étiquette (tag) sur l'ancienne version du projet, avec l'ancien rapport. On peut
-  toujours y revenir avec `git checkout version-complete`.
+Ce dépôt est une copie de la branche `main` du dépôt du cours (Master-IASD), sans son historique. Les branches
+`clean` (travail pas à pas) et `version-complete` (ancienne version, avec l'ancien rapport) n'existent que là-bas.
 
 ---
 
