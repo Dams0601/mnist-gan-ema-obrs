@@ -1,4 +1,4 @@
-import torch 
+import torch
 import torchvision
 import os
 import json
@@ -25,13 +25,13 @@ if __name__ == '__main__':
 
     if torch.cuda.is_available():
         device = torch.device("cuda")
-        print(f"Using device: CUDA")
+        print("Using device: CUDA")
     elif torch.backends.mps.is_available():
         device = torch.device("mps")
-        print(f"Using device: MPS (Apple Metal)")
+        print("Using device: MPS (Apple Metal)")
     else:
         device = torch.device("cpu")
-        print(f"Using device: CPU")
+        print("Using device: CPU")
 
     print('Model Loading...')
     # Model Pipeline

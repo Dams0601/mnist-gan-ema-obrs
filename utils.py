@@ -34,7 +34,6 @@ def D_train(x, G, D, D_optimizer, criterion, device, r1=0., logit_loss=False):
 
     D_output = score(x_real)
     D_real_loss = criterion(D_output, y_real)
-    D_real_score = D_output
 
     # train discriminator on fake
     # (x_fake is not detached: backward also fills G's gradients, but only D's optimizer steps here,
@@ -44,9 +43,8 @@ def D_train(x, G, D, D_optimizer, criterion, device, r1=0., logit_loss=False):
     y_fake = torch.zeros(x.shape[0], 1, device=device)
 
     D_output = score(x_fake)
-    
+
     D_fake_loss = criterion(D_output, y_fake)
-    D_fake_score = D_output
 
     # gradient backprop & optimize ONLY D's parameters
     D_loss = D_real_loss + D_fake_loss
@@ -54,7 +52,7 @@ def D_train(x, G, D, D_optimizer, criterion, device, r1=0., logit_loss=False):
         D_loss = D_loss + r1 / 2 * r1_penalty(D, x_real)
     D_loss.backward()
     D_optimizer.step()
-        
+
     return  D_loss.data.item()
 
 
@@ -65,7 +63,7 @@ def G_train(x, G, D, G_optimizer, criterion, device, feature_matching=False, log
     # G wants D to answer "real" (label 1) on its images: it minimises -log D(G(z))
     z = torch.randn(x.shape[0], 100, device=device)
     y = torch.ones(x.shape[0], 1, device=device)
-                 
+
     G_output = G(z)
     D_output = (D.logit if logit_loss else D)(G_output)
     G_loss = criterion(D_output, y)
@@ -77,7 +75,7 @@ def G_train(x, G, D, G_optimizer, criterion, device, feature_matching=False, log
     # gradient backprop & optimize ONLY G's parameters
     G_loss.backward()
     G_optimizer.step()
-        
+
     return G_loss.data.item()
 
 

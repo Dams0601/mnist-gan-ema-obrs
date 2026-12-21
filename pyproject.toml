@@ -1,0 +1,23 @@
+[project]
+name = "mnist-gan-ema-obrs"
+version = "1.0.0"
+description = "Improving a fixed MLP GAN on MNIST with weight averaging (EMA) and optimal budgeted rejection sampling (OBRS)"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Damien Roy" }, { name = "Antoine Delacour" }, { name = "Firas Ferchichi" }]
+requires-python = ">=3.10"
+dependencies = ["torch>=2.0", "torchvision>=0.15", "numpy>=1.24", "scipy>=1.10", "tqdm", "pillow", "matplotlib>=3.7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E731", "E741", "E701", "E702"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

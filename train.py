@@ -34,7 +34,7 @@ if __name__ == '__main__':
     if torch.cuda.is_available():
         device = torch.device("cuda")
         device_type = "cuda"
-        print(f"Using device: CUDA")
+        print("Using device: CUDA")
         # Use all available GPUs if args.gpus is -1
         if args.gpus == -1:
             args.gpus = torch.cuda.device_count()
@@ -42,14 +42,14 @@ if __name__ == '__main__':
     elif torch.backends.mps.is_available():
         device = torch.device("mps")
         device_type = "mps"
-        print(f"Using device: MPS (Apple Metal)")
+        print("Using device: MPS (Apple Metal)")
     else:
         device = torch.device("cpu")
         device_type = "cpu"
-        print(f"Using device: CPU")
-        
+        print("Using device: CPU")
 
-    
+
+
 
     data_path = os.getenv('DATA')
     if data_path is None:

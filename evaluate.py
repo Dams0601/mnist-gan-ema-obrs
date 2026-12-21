@@ -242,6 +242,7 @@ def main():
     p.add_argument('--seed', default='')
     p.add_argument('--epoch', default='')
     p.add_argument('--sanity', action='store_true', help='Run the sanity checks instead.')
+    p.add_argument('--no_save', action='store_true', help='Print the scores without adding a line to results/results.csv.')
     args = p.parse_args()
 
     if args.sanity:
@@ -249,7 +250,8 @@ def main():
     m = Judge(args.space)(load_folder(args.samples_dir), args.k)
     print(f"FID {m['fid']:.2f}  precision {m['precision']:.3f}  recall {m['recall']:.3f}  "
           f"class KL {m['class_kl']:.3f}  shares {m['class_hist']}")
-    save_row(dict(m, name=args.name, seed=args.seed, epoch=args.epoch, samples_dir=args.samples_dir))
+    if not args.no_save:
+        save_row(dict(m, name=args.name, seed=args.seed, epoch=args.epoch, samples_dir=args.samples_dir))
 
 
 if __name__ == '__main__':
