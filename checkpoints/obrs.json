@@ -1,0 +1,11 @@
+{
+  "method": "obrs",
+  "K": 10.0,
+  "log_c": -2.1377523422994376,
+  "pool_acceptance": 0.09999999999999998,
+  "discriminator": "D.pth",
+  "source": {
+    "run_dir": "runs/ema9999_seed1",
+    "epoch": 100
+  }
+}

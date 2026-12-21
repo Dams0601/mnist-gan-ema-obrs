@@ -1,0 +1,256 @@
+% Rapport A2 (DataLab) - groupe 20. Compilation : cd report && latexmk -pdf main.tex
+% Nombres : results/ (summary, results.csv, diagnostics*, cause, split, timing, logits.npz) ; contrôles Inception et D réentraîné : tag version-complete.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,float}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc,babel}
+
+\graphicspath{{../figures/}{../docs/images/}}
+\titlespacing*{\section}{0pt}{1.0ex plus .4ex}{0.5ex}
+\setlist{nosep,leftmargin=1.2em}
+\setlength{\parskip}{0.15em}
+\setlength{\intextsep}{5pt plus 2pt}
+\setlength{\textfloatsep}{7pt plus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\frenchsetup{StandardItemLabels=true}
+\newcommand{\E}{\mathbb{E}}
+\definecolor{cblue}{HTML}{2a78d6}
+\definecolor{corange}{HTML}{eb6834}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\large DataLab --- Assignment 2 : \textit{PR for generative models}\par}
+  \vspace{1.5cm}
+  {\LARGE\bfseries Moyenne mobile des poids et rejet optimal :\\[0.3em]
+   précision et rappel d'un GAN MLP sur MNIST\par}
+  \vspace{1.5cm}
+  {\large Groupe HQHD (groupe 20)\par}
+  \vspace{0.6cm}
+  {\large Damien Roy \\ Antoine Delacour \\ Firas Ferchichi\par}
+  \vfill
+  {Master IASD --- novembre 2026\par}
+  {\small Code et résultats : dépôt \texttt{masteriasd-datalab-project-a2-group-20}\par}
+\end{titlepage}
+
+\section{Introduction}
+
+Ce projet part d'un GAN fourni (générateur $G$ et discriminateur $D$ en perceptrons multicouches, sur MNIST) et cherche à améliorer ses images
+sans modifier l'architecture de $G$. Le gain doit donc venir de la façon d'entraîner $G$ et de s'en servir. Nous avons cherché deux méthodes complémentaires, l'une \textbf{pendant l'entraînement}, l'autre \textbf{après}.
+Après l'entraînement, le rejet optimal à budget fixé (OBRS \cite{verine2024obrs}) trie les images de $G$ à l'aide de $D$. Mais retirer des images ne crée aucune diversité : sur la plateforme du cours (évaluateur externe, baseline de la seed 1), OBRS à $K=5$ améliore le FID (39,1 $\to$ 36,5) sans
+gagner de rappel (0,514 $\to$ 0,502). Il fallait donc aussi améliorer $G$ lui-même, sans casser l'estimation de densité dont OBRS a
+besoin. Pendant l'entraînement, après plusieurs échecs (section~\ref{sec:echecs}), nous retenons une méthode simple : la moyenne mobile des poids de $G$
+(EMA \cite{yazici2019ema}). Sur 5 seeds appariées, \textbf{les deux méthodes corrigent des défauts différents}. L'EMA améliore surtout la qualité et la couverture : en Inception, le FID passe de 41,3 à 15,1 et le rappel de 0,406 à 0,541, avec un gain plus modeste en CNN (FID 74,4 $\to$ 64,2 $\pm$ 8,6). OBRS, peu coûteux, corrige surtout l'équilibre des chiffres, que l'EMA ne touche pas : seul, il baisse davantage le FID CNN (74,4 $\to$ 50,8), au prix d'un peu de rappel et sans garantie sur chaque seed.
+
+\section{Notations et protocole}
+
+\paragraph{Notations.} $P$ (densité $p$) est la loi de MNIST, $\hat P$ (densité $\hat p$) celle de $G(z)$, $z \sim \mathcal N(0,I)$.
+$r = p/\hat p$ est le rapport de densités, $\ell(x)$ la sortie de $D$ avant la sigmoïde, $\hat r = e^{\ell}$ son estimation. $a(x)$ est la
+probabilité de garder $x$, $K$ le budget (nombre moyen de tirages de $G$ par image gardée), $\lambda$ la décroissance de l'EMA.
+
+\paragraph{Métriques.} Chaque configuration produit $10\,000$ images, comparées aux $10\,000$ images de MNIST \emph{test}. FID
+\cite{heusel2017fid} : distance entre deux gaussiennes ajustées aux features. Précision et rappel $k$-NN
+\cite{kynkaanniemi2019pr}, $k=3$ : part des images générées dans au moins une boule centrée sur une vraie image, de rayon la distance à son $k$-ième voisin, et inversement pour le rappel. KL : $\sum_c q_c \ln(10\,q_c)$, où $q_c$ est la part du chiffre $c$ selon le CNN (0 si les chiffres sont équilibrés, $\ln 10$ pour un seul chiffre). ESS (taille effective d'échantillon) : $(\sum_i \hat r_i)^2 / (n \sum_i \hat r_i^2)$ sur $n = 50\,000$ images de $G$. La courbe PR théorique \cite{sajjadi2018pr} est une propriété des lois ; l'estimateur $k$-NN mesure plutôt un recouvrement de supports, qui dépend de $k$ et de $n$ : MNIST train contre test donne 0,85 / 0,87 en CNN et 0,80 / 0,79 en Inception, pas 1 / 1. Ces valeurs servent de plafond approximatif.
+
+\paragraph{Deux espaces complémentaires.} Un petit CNN (2 convolutions, 2 couches denses, 99,2\,\% sur MNIST test), utilisé seulement pour juger, et Inception-v3 (poids
+torchvision, images en $299\times299$ avec le canal copié 3 fois, 2048 features avant le classifieur : FID non comparables à la littérature). Vérifiés sur de vraies images modifiées : retirer les chiffres 5 à 9
+donne un FID de 264 en CNN mais de 9 en Inception ; un bruit $\sigma = 0{,}1$ laisse la précision CNN à 0,90 mais annule celle
+d'Inception. \textbf{Le CNN voit les chiffres manquants, Inception la qualité des pixels.}
+
+\paragraph{Comparaisons.} Moyenne $\pm$ écart-type sur les seeds d'entraînement : 6 pour la baseline et l'EMA retenue, 3 pour les autres réglages. La seed 5 s'effondre avant l'epoch 10, avec ou sans EMA, sur un motif unique (KL $= \ln 10$) : nous l'avons retirée des moyennes, qui portent sur 5 seeds. Cette exclusion a été décidée après avoir vu l'effondrement ; la section~\ref{sec:resultats} donne aussi les valeurs sur 6 seeds. La configuration fournie (10 epochs) n'a pas
+convergé : elle ne produit que des 8, et \texttt{generate.py} oubliait de ramener $[-1,1]$ vers $[0,1]$ (FID CNN de vraies images :
+2,5 $\to$ 10,5). Notre \textbf{baseline} corrige ce bug et entraîne 100 epochs, sans autre changement (lr $2\cdot10^{-4}$, batch 64).
+Les méthodes sont comparées à l'epoch 100, fixée avant les expériences.
+
+\paragraph{Reproduction.} Adam (réglages par défaut de PyTorch), $z$ de dimension 100. DRS : $\varepsilon = 10^{-6}$, $\gamma$ réglé par dichotomie pour le même taux d'acceptation. Dichotomie : 100 itérations. Pool de calibration : seed + 10\,000 ; génération : seed 0. Modèle rendu :
+{\footnotesize\texttt{python train.py -{}-epochs 100 -{}-lr 0.0002 -{}-batch\_size 64 -{}-gpus 1 -{}-seed 1 -{}-name ema9999 -{}-ema 0.9999}}, export de $c$ par \texttt{obrs.py} (README), puis \texttt{python generate.py -{}-batch\_size 256}, qui charge $G_{\text{EMA}}$, $D$ et $c$ depuis \texttt{checkpoints/} et tire jusqu'à garder exactement $10\,000$ images. Trois tirages du modèle rendu donnent un écart-type d'évaluation de 0,46 en FID CNN.
+
+\section{Méthodes}
+
+\paragraph{EMA.} La figure~\ref{fig:pipeline} situe les deux méthodes. Notre hypothèse, discutée en section~\ref{sec:resultats}, est que $G$ oscille parce qu'il poursuit un $D$ qui bouge. Après chaque pas de $G$, nous mettons à jour une copie
+$G_{\text{EMA}} \leftarrow \lambda\,G_{\text{EMA}} + (1-\lambda)\,G$, et c'est elle qui est sauvegardée. Avec 938 pas par epoch, $\lambda = 0{,}9999$
+moyenne environ 10 epochs. Cette copie ne tire aucun nombre aléatoire : à seed égale, l'entraînement reste celui de la baseline.
+Nous l'avons vérifié, \textbf{les fichiers de $D$ à l'epoch 100 sont identiques} : seul le $G$ sauvegardé change, et la comparaison
+est parfaitement appariée.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 11mm, >={Stealth[length=1.6mm]},
+  box/.style={draw=black!55, rounded corners=1pt, minimum height=6mm, inner sep=3pt, align=center, fill=white},
+  ema/.style={box, draw=corange, thick, fill=corange!12},
+  rej/.style={box, draw=cblue, thick, fill=cblue!10},
+  phase/.style={draw=black!25, rounded corners=2pt, inner sep=5pt, fill=black!2}]
+  \node[box] (z) {$z$};
+  \node[box, right=of z] (G) {$G$};
+  \node[box, right=of G] (D) {$D$ (BCE)};
+  \node[ema, below=of G] (E) {$G_{\text{EMA}} \leftarrow \lambda G_{\text{EMA}} + (1-\lambda)G$};
+  \draw[->] (z) -- (G); \draw[->] (G) -- (D);
+  \draw[->] (D.north) to[out=150,in=30,looseness=.55] node[above, font=\scriptsize, inner sep=.5pt]{gradient} (G.north);
+  \draw[->, corange, thick] (G) -- (E);
+  \node[rej, right=13mm of D] (C) {Calibration de $c$\\ $\E[\min(1, c\,\hat r)] = 1/K$};
+  \node[box, below=of C] (P) {50\,000 images\\ autre seed};
+  \draw[->] (P) -- (C);
+  \node[box, right=11mm of C] (GE) {$G_{\text{EMA}}$ figé};
+  \node[rej, right=7mm of GE] (A) {Garder si\\ $u < \min(1, c\,e^{\ell(x)})$};
+  \node[box, below=of A] (O) {10\,000 PNG};
+  \node[box, below=of GE] (Df) {$D$ figé};
+  \draw[->] (GE) -- (A); \draw[->] (Df) -- (A); \draw[->] (A) -- (O);
+  \node[font=\footnotesize\bfseries] at ($(G)+(0,11mm)$) {1. Entraînement};
+  \node[font=\footnotesize\bfseries] at ($(C)+(0,11mm)$) {2. Calibration};
+  \node[font=\footnotesize\bfseries] at ($(GE)!.5!(A)+(0,11mm)$) {3. Génération};
+  \draw[black!30, dashed] ($(D.east)+(6mm,13mm)$) -- ($(D.east)+(6mm,-15mm)$);
+  \draw[black!30, dashed] ($(C.east)+(5mm,13mm)$) -- ($(C.east)+(5mm,-15mm)$);
+\end{tikzpicture}
+\caption{Où agit chaque méthode. L'EMA (orange) ne fait que lire $G$ pendant l'entraînement : $D$ et les pertes ne changent pas.
+OBRS (bleu) n'agit qu'après, sur des réseaux figés. La calibration (7,5~s) n'a lieu qu'une fois.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{OBRS.} Garder $x \sim \hat P$ avec probabilité $a(x)$ donne une loi proportionnelle à $\hat p\,a$. Le rejet exact coûte
+$M = \sup r$ tirages par image, ce qui est hors de portée ($M \geq 670$ sur la baseline). À budget fixé, Verine et al.\ \cite{verine2024obrs}
+montrent que la règle optimale, pour toute $f$-divergence et avec le vrai $r$ (théorème~3.1), est
+\begin{equation}
+  a(x) = \min\bigl(1,\; c\,r(x)\bigr), \qquad c \text{ tel que } \E_{\hat P}[a(x)] = 1/K.
+\end{equation}
+Avec $r$ exact, le point $(\alpha, \beta_R)$ de la courbe PR devient $(\min\{1, K\alpha\}, \beta_R)$ (théorème~3.3) : à rappel égal, la
+précision augmente. Pour $r$, nous utilisons $D$ : l'optimum de la BCE vaut $p/(p+\hat p)$, donc $\hat r = D/(1-D) = e^{\ell}$, ce qui n'est exact
+que pour le $D$ optimal. $c$ est calibré par dichotomie sur $50\,000$ images d'une autre seed. Nous comparons à DRS \cite{azadi2019drs},
+réglé au même budget, avec les mêmes $G$, $D$ et $z$.
+
+\paragraph{Pourquoi elles sont compatibles.} OBRS exige que $D$ reste entraîné en BCE : c'est pourquoi une méthode qui change la perte
+de $D$ ou son rôle se combine mal avec lui. L'EMA ne touche pas à $D$. Une limite demeure : $D$ a été entraîné contre $G$, pas contre sa moyenne. Nous mesurons donc l'interaction, seed par seed (seeds 0 à 4) : l'effet moyen d'OBRS $K=10$, sans EMA puis avec, vaut $-1{,}6$ et $-2{,}0$ en FID Inception, $-23{,}6$ et $-19{,}9$ en FID CNN, $-0{,}029$ et $-0{,}034$ en KL. \textbf{Nous ne détectons pas d'interaction à cette précision} : chaque écart apparié est inférieur à son écart-type entre seeds ($-0{,}4 \pm 2{,}2$, $+3{,}7 \pm 7{,}6$, $-0{,}004 \pm 0{,}011$), et 5 seeds ne verraient qu'une forte interaction. E$[\hat r]$ (1 pour le vrai $r$) passe de 1,24 à 1,27 et l'ESS de 2,9\,\% à 3,2\,\% (seeds 0 à 2) ; $c$ absorbant tout biais d'échelle, E$[\hat r]$ ne mesure que la calibration globale de $D$, pas son utilité pour OBRS. Le seul $D$ réentraîné que nous ayons essayé, contre $G$ et non $G_{\text{EMA}}$, était pire (section~\ref{sec:echecs}) : nous gardons le $D$ d'origine.
+
+\section{Résultats}
+\label{sec:resultats}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Plan $2\times2$ à l'epoch 100 : chaque méthode avec et sans l'autre, $\lambda = 0{,}9999$, $K=10$ (5 seeds appariées, hors effondrement ; 100 epochs partout). En gras : meilleure valeur, seulement si la différence appariée avec chaque autre ligne a le même signe sur toutes les seeds : ailleurs, le signe change selon la seed.}
+  \label{tab:ablation}
+  \setlength{\tabcolsep}{2.5pt}\footnotesize
+  \begin{tabular}{lccccccc}
+    \toprule
+    & \multicolumn{3}{c}{Espace Inception} & \multicolumn{4}{c}{Espace CNN} \\
+    \cmidrule(lr){2-4}\cmidrule(lr){5-8}
+    & FID $\downarrow$ & Précision $\uparrow$ & Rappel $\uparrow$ & FID $\downarrow$ & Précision $\uparrow$ & Rappel $\uparrow$ & KL $\downarrow$ \\
+    \midrule
+    Baseline          & 41,3 $\pm$ 2,3 & 0,377 $\pm$ 0,014 & 0,406 $\pm$ 0,033 & 74,4 $\pm$ 4,7 & 0,823 $\pm$ 0,009 & 0,668 $\pm$ 0,008 & 0,084 $\pm$ 0,008 \\
+    OBRS              & 39,7 $\pm$ 3,7 & 0,370 $\pm$ 0,012 & 0,406 $\pm$ 0,025 & 50,8 $\pm$ 14,2 & 0,840 $\pm$ 0,011 & 0,663 $\pm$ 0,015 & 0,055 $\pm$ 0,023 \\
+    EMA               & 15,1 $\pm$ 0,5 & 0,586 $\pm$ 0,007 & 0,541 $\pm$ 0,007 & 64,2 $\pm$ 8,6 & 0,838 $\pm$ 0,007 & 0,729 $\pm$ 0,011 & 0,084 $\pm$ 0,011 \\
+    EMA + OBRS        & \textbf{13,1} $\pm$ 1,3 & \textbf{0,624} $\pm$ 0,019 & 0,524 $\pm$ 0,021 & 44,3 $\pm$ 17,6 & \textbf{0,872} $\pm$ 0,008 & 0,719 $\pm$ 0,016 & 0,050 $\pm$ 0,019 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Deux méthodes, deux défauts} (tableau~\ref{tab:ablation}, figure~\ref{fig:classes}). Sur chacune des 5 seeds, l'EMA baisse le FID Inception de 23 à 29 points et monte le rappel Inception de 0,09 à 0,16. En CNN, son gain est plus modeste et plus variable : le FID baisse de 3 à 16 points et le rappel monte de 0,05 à 0,08. Elle ne change presque pas le KL.
+OBRS agit sur l'autre défaut : \textbf{dans l'espace qui voit les chiffres manquants, OBRS seul fait plus que l'EMA seule} (FID CNN 74,4 $\to$ 50,8 contre 64,2, KL 0,084 $\to$ 0,055). Comparé à l'EMA seule, sur les 5 seeds, EMA + OBRS baisse le KL à chaque fois (0,084 $\to$ 0,050), et en Inception son effet est faible mais régulier : le FID baisse et la précision monte partout. \textbf{Le FID CNN dépend de la seed} : il baisse de 2 à 39 points sur 4 seeds, mais monte de 5 sur la seed 3, où OBRS surreprésente les 6 (9 $\to$ 19\,\%). OBRS \textbf{perd aussi un peu de rappel} (Inception 0,541 $\to$ 0,524, CNN 0,729 $\to$ 0,719, sur 4 seeds sur 5), alors que le théorème le conserve avec $r$ exact. Une partie pourrait venir de l'estimateur : OBRS concentre l'échantillon, et les boules $k$-NN rétrécissent (rayon médian plus petit sur 4 seeds sur 5, en CNN). Avec les rayons d'avant le rejet, le rappel CNN remonte sur 4 seeds sur 5, mais baisse sur la seed 3, où OBRS concentre les 6 : ce biais n'explique pas toute la perte. La précision CNN dépasse même celle de MNIST train (0,872 contre 0,853) : elle est saturée et discrimine peu.
+Avec la seed 5 (6 seeds), le FID Inception moyen des quatre lignes devient 97,8, 95,7, 76,0 et 73,5 : un seul effondrement écrase toute comparaison.
+Sur la plateforme, notre soumission (seed 1) obtient un FID de 14,88, une précision de 0,885 et un rappel de 0,579, contre 39,1, 0,715 et 0,514 pour la baseline de cette seed : \textbf{le gain se confirme sur un évaluateur externe, rappel compris}, sans séparer les deux méthodes. Cette seed est la meilleure des 5 en FID Inception (11,9), FID CNN (22,9) et KL (0,025) : ce score est optimiste.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{report_trends.pdf}
+  \caption{Tendances d'hyperparamètres (moyenne, bande : écart-type). En haut : décroissance $\lambda$, sur les seeds 0 à 2, communes à tous les réglages. En bas : budget $K$, sur 5 seeds, OBRS en trait plein, DRS en pointillé ; à droite, rappel d'EMA + OBRS.}
+  \label{fig:trends}
+\end{figure}
+
+\paragraph{Tendance en $\lambda$} (figure~\ref{fig:trends}, haut, seeds 0 à 2). Plus la moyenne est longue, mieux c'est en Inception : le FID baisse sur chaque seed et la précision monte. Le rappel Inception plafonne à partir de 0,999,
+et le rappel CNN recule même un peu (0,747 $\to$ 0,720 avec OBRS). Le FID n'a pas plafonné, mais $\lambda = 0{,}99999$ garderait environ 39\,\% du poids sur l'initialisation après 100 epochs.
+
+\paragraph{Tendance en $K$ : deux régimes} (figure~\ref{fig:trends}, bas, 5 seeds). Le FID Inception baisse dès les petits $K$ et se stabilise à partir de $K=5$ (13,2, puis 13,1 à $K=10$) : on a retiré les images ratées. Le FID CNN et le KL, eux, baissent jusqu'à $K=10$ (49,9 $\to$ 44,3 et 0,061 $\to$ 0,050 depuis $K=5$), avec une forte dispersion entre seeds : on rééquilibre les classes. Le rappel recule dès $K=1{,}5$, puis ne bouge plus : 0,527 et 0,524 en Inception, 0,719 en CNN, à $K=5$ et $K=10$. \textbf{Entre ces deux budgets, il n'y a pas de compromis sur le rappel}, et nous passons donc de $K=5$, notre soumission précédente, à $K=10$. Ce choix a un fondement : avec $r$ exact, augmenter $K$ ne peut pas nuire au sens de la $f$-divergence, car une règle de budget 5, divisée par 2, donne la même loi au budget 10. Avec $\hat r$, ce n'est plus garanti : $K=5$ et $K=10$ sont équivalents en Inception, et $K=10$ gagne en KL et en FID CNN sur 4 seeds sur 5, mais perd sur la seed 3. Nous n'avons pas testé au-delà : la part d'images toujours gardées chute (seed 1 : 20,6, 3,8 et 1,2\,\% à $K=2$, 5, 10), et la sélection repose de plus en plus sur $\hat r$.
+\textbf{OBRS ne bat pas DRS} : sur les seeds 0 à 2, il gagnait partout (écart apparié de $-4{,}0$ en FID CNN à $K=10$) ; sur 5 seeds, la seed 3 (+13,7) ramène cet écart à $-0{,}5$, de l'ordre du bruit d'évaluation, et il vaut $-0{,}05$ en Inception. $\hat r$ est peut-être trop imprécis pour que l'avantage théorique se voie.
+
+\paragraph{Ce que fait le rejet} (figure~\ref{fig:obrs}). $\hat r$ est très dispersé (ESS proche de 3\,\%), mais les logits de $G$ et de MNIST se recouvrent largement : $D$ sépare mal les deux lois, et il favorise ce que $G$ sous-produit : en moyenne sur 5 seeds, les 2 passent de 3 à 7\,\% des images, et les 1 de 17 à 13\,\% (figure~\ref{fig:classes}).
+
+\paragraph{D'où vient le gain de l'EMA ? Deux tests ciblés} (seeds 0 à 2). À l'œil (figure~\ref{fig:images}), l'EMA donne des traits plus propres : son bruit de pixels (écart à un filtre médian $3\times3$) vaut 0,0105 contre 0,0155 pour la baseline. Il est même inférieur à celui de MNIST (0,0137) : les images sont peut-être trop lissées, ce qui pourrait flatter l'espace Inception. Filtrer les images de la baseline ramène leur bruit à 0,0065, mais le FID Inception empire (42,4 $\to$ 45,5) et le rappel baisse (0,396 $\to$ 0,349). \textbf{Ce test ne permet pas d'attribuer le gain à la réduction du bruit}, sans l'exclure : le filtre abîme aussi de vraies images (FID 1,8 $\to$ 23,7).
+\textbf{La moyenne des poids, elle, suffit presque} : sans réentraîner, nous moyennons les poids de trois checkpoints de la baseline (epochs 80, 90, 100). Le FID Inception tombe de 42,4 à 19,3 et le rappel monte de 0,396 à 0,510, contre 15,1 et 0,542 pour l'EMA sur ces mêmes seeds : environ 85\,\% du gain en FID. C'est cohérent avec notre hypothèse d'un $G$ qui oscille autour d'une meilleure solution. Les courbes vont dans ce sens : de l'epoch 50 à 100 (5 seeds), le FID Inception de $G$ remonte sur 4 pas de 10 epochs sur 25, celui de l'EMA jamais. Mais l'EMA lisse par construction, et nous n'avons pas suivi les poids eux-mêmes.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{report_obrs.pdf}
+  \caption{Ce que voit OBRS sur le modèle rendu. Les logits des images de $G$ et de MNIST test se chevauchent largement : $D$ est un estimateur modeste. À $K=10$, seules 1,2\,\% des images sont toujours gardées :
+  la règle fonctionne surtout dans son régime proportionnel $a = c\,\hat r$. Les logits les plus hauts contiennent beaucoup de 2, le chiffre sous-produit ; les plus bas sont des formes pâteuses.}
+  \label{fig:obrs}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{report_classes.pdf}
+  \caption{Barres et points : moyenne et écart-type sur 5 seeds. À gauche : OBRS rééquilibre les chiffres, l'EMA ne les change presque pas. À droite : plan précision-rappel, échelles différentes selon l'espace ; l'étoile est MNIST train contre test. L'EMA déplace vers la droite et, en Inception, vers le haut ; OBRS déplace surtout vers le haut.}
+  \label{fig:classes}
+\end{figure}
+
+\paragraph{Coûts} (un nœud, seed 0). Une epoch prend 4,2~s sans EMA et 5,0~s avec, soit environ 20\,\% de plus sur une seule mesure. La génération de $10\,000$ images sur CPU varie de 18 à 33~s selon la configuration, sans lien net avec $K$ : malgré environ $100\,000$ tirages à $K=10$, le coût d'OBRS reste sous le bruit de mesure. La calibration prend 7,5~s, une seule fois.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.76\linewidth]{report_images.pdf}
+  \caption{64 premières images, seed 1, sans tri. Baseline et EMA partagent les mêmes $z$ : on retrouve le plus souvent le même chiffre à la même place, avec un trait plus propre.}
+  \label{fig:images}
+\end{figure}
+
+\section{Échecs informatifs}
+\label{sec:echecs}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Méthodes écartées, un seul réglage chacune et un seul jeu de données : pas de conclusion générale. Référence (baseline, seeds 0 à 2) : FID CNN 77,1, FID Inception 42,4.}
+  \label{tab:echecs}
+  \footnotesize\setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\linewidth}{lcX}
+    \toprule
+    Méthode & Seeds & Résultat \\
+    \midrule
+    Normalisation spectrale de $D$ \cite{miyato2018sn} & 3 & FID CNN 517,6, rappel CNN 0,003 ; OBRS sans effet \\
+    TTUR \cite{heusel2017fid}, $D$ à $4\cdot10^{-4}$ & 3 & 1 effondrement ; pas de gain fiable sur les 2 autres \\
+    TTUR, BCE sur le logit & 3 & 2 effondrements \\
+    Pénalité R1 \cite{mescheder2018r1}, $\gamma = 10$ & 1 & FID Inception 67,6 ; KL 0,010 ; OBRS sans gain \\
+    Feature matching \cite{salimans2016improved} & 1 & FID Inception 50,4, précision Inception 0,245 \\
+    200 epochs & 1 & KL 0,461, FID CNN 244,8 ; OBRS ne corrige pas \\
+    $D$ réentraîné contre $G$ figé & 3 & avec OBRS $K=5$ : FID CNN 88,3, contre 48,2 avec le $D$ d'origine \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Trois enseignements. \textbf{Une seed trompe} : TTUR semblait excellent sur la seed 0 (FID Inception 34,5), puis la seed 1 s'est effondrée. Sur 15 entraînements, on compte 3 effondrements sur 6 avec $D$ à $4\cdot10^{-4}$ et 1 sur 9 à $2\cdot10^{-4}$ (la seed 5) : ils ne sont pas propres à TTUR, et cet écart n'est pas concluant. \textbf{Une explication séduisante peut être fausse} : en float32, la sigmoïde arrondit à 1 dès un logit de 17, ce qui annule le gradient de la BCE. Calculer la perte sur le logit n'a pourtant pas empêché l'effondrement : ce blocage n'en est pas la cause principale. \textbf{Estimer $r$ n'est pas classifier} : le $D$ réentraîné classe 96,5\,\% des images, mais son ESS tombe à 0,02\,\% et OBRS devient pire que $G$ seul.
+
+\section{Limites}
+
+\begin{itemize}
+  \item \textbf{Sélection sur le test.} En choisissant $\lambda$ et $K$ sur une moitié de MNIST test, on retient notre $\lambda$ et notre $K=10$ (seeds 0 à 2 ; sur l'autre moitié, FID Inception de 13,4, contre 13,7 à $K=5$, un écart dans le bruit). Le FID Inception varie de moins de 0,5 entre les moitiés : le biais est faible. La seed rendue est celle de notre soumission précédente.
+  \item \textbf{Robustesse.} Si $G$ s'effondre, sa moyenne aussi (1 seed sur 6). OBRS peut dégrader une seed, et trois seeds nous avaient fait surestimer son avantage sur DRS.
+  \item \textbf{Défauts persistants.} Les classes dérivent encore en fin d'entraînement, $\hat r$ reste modeste (ESS de 2,6\,\% sur le modèle rendu), et le choix de $\lambda$ privilégie Inception.
+\end{itemize}
+
+{\footnotesize
+\renewcommand{\section}[2]{\vspace{0.3em}\noindent\textbf{Références}\par}
+\setlength{\itemsep}{0pt}
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+  \bibitem{azadi2019drs} S. Azadi et al. Discriminator Rejection Sampling. \textit{ICLR}, 2019.
+  \bibitem{heusel2017fid} M. Heusel et al. GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium. \textit{NeurIPS}, 2017.
+  \bibitem{kynkaanniemi2019pr} T. Kynkäänniemi et al. Improved Precision and Recall Metric for Assessing Generative Models. \textit{NeurIPS}, 2019.
+  \bibitem{mescheder2018r1} L. Mescheder et al. Which Training Methods for GANs do actually Converge? \textit{ICML}, 2018.
+  \bibitem{miyato2018sn} T. Miyato et al. Spectral Normalization for Generative Adversarial Networks. \textit{ICLR}, 2018.
+  \bibitem{sajjadi2018pr} M. S. M. Sajjadi et al. Assessing Generative Models via Precision and Recall. \textit{NeurIPS}, 2018.
+  \bibitem{salimans2016improved} T. Salimans et al. Improved Techniques for Training GANs. \textit{NeurIPS}, 2016.
+  \bibitem{verine2024obrs} A. Verine et al. Optimal Budgeted Rejection Sampling for Generative Models. \textit{AISTATS}, 2024.
+  \bibitem{yazici2019ema} Y. Yazıcı et al. The Unusual Effectiveness of Averaging in GAN Training. \textit{ICLR}, 2019.
+\end{thebibliography}
+}
+
+\end{document}
