@@ -4,6 +4,9 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dams0601/mnist-gan-ema-obrs/blob/main/notebooks/demo.ipynb)
+
+> **In English.** The generator architecture (an MLP) is fixed; only training and sample selection can change. Keeping an **exponential moving average of G's weights** (EMA) and **rejecting samples with the discriminator at a fixed budget** (Optimal Budgeted Rejection Sampling, Verine et al. 2024) divides the Inception FID by 3 (41.3 → 13.1, 5 paired seeds) and raises precision from 0.38 to 0.62 and recall from 0.41 to 0.52. Each method is isolated by ablation, 7 discarded methods are documented with their likely cause, and the evaluation uses two feature spaces, measured evaluation noise and paired seeds. Try it in one click with the Colab badge; the report exists in English ([report.pdf](report.pdf)).
 
 Contrainte : l'architecture du générateur (un MLP) est imposée. Deux leviers seulement : **comment on
 l'entraîne** et **quelles images on garde**. Le modèle final combine
@@ -19,6 +22,12 @@ l'entraîne** et **quelles images on garde**. Le modèle final combine
 **FID divisé par 3**, et 14,88 de FID sur la plateforme d'évaluation du cours (contre 39,1 pour le GAN fourni).
 
 ![Baseline, OBRS, EMA et EMA + OBRS](docs/images/comparaison.png)
+
+| L'EMA : la moyenne des positions récentes de G se rapproche du centre | OBRS : D trie les sorties de G |
+|---|---|
+| ![EMA](docs/images/ema.gif) | ![OBRS](docs/images/obrs.gif) |
+
+**Démo** : [notebooks/demo.ipynb](notebooks/demo.ipynb) (ou le badge Colab) génère des chiffres sur CPU, compare G seul et G + OBRS, fait varier le budget K et montre les images que D rejette.
 
 **Ce que le projet montre**
 - **Deux méthodes complémentaires, isolées par ablation** : l'EMA améliore la qualité et la couverture,
@@ -174,6 +183,7 @@ python evaluate.py --sanity --space cnn               # vérifie le juge sur de 
 | `timing.py` | coûts d'entraînement et de génération |
 | `diagnostics.py` | tests ciblés : bruit de pixels, filtre médian, qualité de r̂, moyenne de checkpoints, sélection sur une moitié du test, biais k-NN, bruit d'évaluation |
 | `report_figures.py`, `report/` | figures et source LaTeX du rapport |
+| `notebooks/demo.ipynb` | démo exécutable sur Colab ou sur CPU |
 | `tests/` | tests pytest (CPU, sans MNIST) : rejet, calibration, EMA, chargement, métriques, `generate.py` |
 | `scripts/` | lanceurs Slurm |
 | `results/`, `figures/` | résultats (`results/results.csv` : une ligne par évaluation) et figures |
